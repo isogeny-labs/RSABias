@@ -121,6 +121,80 @@ def search_small_scalar(key, bits=40, progress=None):
     return None
 
 
+class BabyTable:
+    """Shared baby-step table, so a corpus costs one table plus a few steps per key.
+
+    Plain BSGS spends ~2*sqrt(B) group operations *per key*, which is seconds
+    each and hours over a corpus. The baby half depends only on the curve, not
+    on the key, so building a large table once and giving each key a short giant
+    walk is far better amortised: with a table of M points and G giant steps per
+    key the search covers M*G, so M = 2**22 and G = 2**8 reaches 2**30 for about
+    256 group operations per key instead of 65 536.
+
+    x-coordinates are stored truncated to 64 bits in a sorted array (8 bytes
+    each, 34 MB at M = 2**22) and looked up by binary search. A truncation
+    collision only costs a verification, because every candidate is checked by
+    recomputing d*G.
+    """
+
+    def __init__(self, curve, log2_m=22, progress=None):
+        import numpy as np
+        self.curve = curve
+        self.m = 1 << log2_m
+        self.g = _Group(curve)
+        self.G = _generator(curve)
+        xs = np.empty(self.m, dtype=np.uint64)
+        js = np.empty(self.m, dtype=np.uint64)
+        P = None
+        mask = (1 << 64) - 1
+        for j in range(self.m):
+            xs[j] = 0 if P is None else (P[0] & mask)
+            js[j] = j
+            P = self.g.add(P, self.G)
+            if progress and (j & 0xfffff) == 0:
+                progress(j, self.m)
+        order = np.argsort(xs, kind="stable")
+        self.xs = xs[order]
+        self.js = js[order]
+        self.stride = self.g.neg(P)          # -[m]G
+
+    def find(self, key, giant_steps=256):
+        """Return d < m * giant_steps if the key's scalar is that small, else None."""
+        import numpy as np
+        mask = (1 << 64) - 1
+        target = (key.x, key.y)
+        Q = target
+        bound = self.m * giant_steps
+        for i in range(giant_steps + 1):
+            xq = np.uint64(0 if Q is None else (Q[0] & mask))
+            lo = int(np.searchsorted(self.xs, xq, side="left"))
+            hi = int(np.searchsorted(self.xs, xq, side="right"))
+            for t in range(lo, hi):
+                j = int(self.js[t])
+                for cand in (i * self.m + j, i * self.m - j):
+                    if 1 <= cand < bound and self.g.mul(cand, self.G) == target:
+                        return cand
+            Q = self.g.add(Q, self.stride)
+        return None
+
+
+def scan_corpus(keys, log2_m=22, giant_steps=256, progress=None):
+    """Search a whole corpus for recoverable scalars, one table per curve.
+
+    Yields (key, d) for every key whose scalar is below ``2**log2_m *
+    giant_steps``. Reports nothing for the rest.
+    """
+    by_curve = {}
+    for k in keys:
+        by_curve.setdefault(k.curve, []).append(k)
+    for curve, ks in sorted(by_curve.items()):
+        table = BabyTable(curve, log2_m=log2_m, progress=progress)
+        for k in ks:
+            d = table.find(k, giant_steps=giant_steps)
+            if d is not None:
+                yield k, d
+
+
 def small_scalar_check(key, bits=40):
     """badkeys-shaped wrapper: False, or a finding naming the recovered scalar's size."""
     d = search_small_scalar(key, bits=bits)

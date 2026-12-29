@@ -264,6 +264,46 @@ def test_random_scalar_is_not_recovered():
     assert ecsmalld.search_small_scalar(pub, bits=22) is None
 
 
+def test_baby_table_covers_exactly_its_bound():
+    """The amortised scanner must find everything below m*giant_steps and
+    nothing above it -- an over-claimed bound would turn a miss into a false
+    'no recoverable scalar' verdict over a whole corpus."""
+    table = ecsmalld.BabyTable("p256", log2_m=12)
+    bound = table.m * 64                      # 2**12 * 64 = 2**18
+    for d in (1, 2, 1000, bound - 1):
+        k = from_scalar(d, "p256")
+        pub = ECKey("p256", k.x, k.y, None)
+        assert table.find(pub, giant_steps=64) == d, d
+    for d in (bound + 1, bound * 4):
+        k = from_scalar(d, "p256")
+        pub = ECKey("p256", k.x, k.y, None)
+        assert table.find(pub, giant_steps=64) is None, d
+
+
+def test_baby_table_agrees_with_plain_bsgs():
+    table = ecsmalld.BabyTable("p256", log2_m=10)
+    for d in (3, 777, 65535):
+        k = from_scalar(d, "p256")
+        pub = ECKey("p256", k.x, k.y, None)
+        assert table.find(pub, giant_steps=128) == ecsmalld.search_small_scalar(pub, bits=20) == d
+
+
+def test_scan_corpus_finds_only_the_planted_keys():
+    planted = {0x4242, 0xbeef}
+    keys = [from_scalar(d, "p256") for d in planted]
+    keys += [from_scalar(1 + secrets.randbelow(P256 - 1), "p256") for _ in range(20)]
+    pubs = [ECKey(k.curve, k.x, k.y, None) for k in keys]
+    found = {d for _, d in ecsmalld.scan_corpus(pubs, log2_m=10, giant_steps=64)}
+    assert found == planted
+
+
+def test_scan_corpus_handles_mixed_curves():
+    keys = [ECKey(c, *(lambda k: (k.x, k.y))(from_scalar(0x1234, c)), None)
+            for c in ("p256", "p384")]
+    found = sorted(k.curve for k, _ in ecsmalld.scan_corpus(keys, log2_m=10, giant_steps=8))
+    assert found == ["p256", "p384"]
+
+
 def test_group_law_agrees_with_the_library():
     g = ecsmalld._Group("p256")
     G = ecsmalld._generator("p256")
