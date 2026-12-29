@@ -34,11 +34,11 @@ constraint in absolute bits. Exact false-positive rates of the ported rule:
 
 | curve | badkeys' band (t=17) | t for 1e-6 | t for 1e-9 |
 |:--|--:|--:|--:|
-| P-192 | 4.76e-06 | 19 | 23 |
-| P-224 | 8.85e-07 | 17 | 21 |
-| P-256 | 1.68e-07 | 16 | 20 |
-| P-384 | 1.22e-10 | 13 | 17 |
-| P-521 | 1.11e-13 | 12 | 15 |
+| P-192 | 4.76e-06 | 18 | 22 |
+| P-224 | 8.85e-07 | 16 | 20 |
+| P-256 | 1.68e-07 | 15 | 19 |
+| P-384 | 1.22e-10 | 13 | 16 |
+| P-521 | 1.11e-13 | 11 | 14 |
 | *RSA-2048, where the rule is actually tuned (t=10)* | *1.47e-16* | | |
 
 So the unported rule fires on about 1 sound P-192 key in 210 000, against 1 in
@@ -114,3 +114,31 @@ overwritten by every run.
 - `cli.py` — `eccbias -a <task>`
 
 Tests: `tests/test_eccbias.py` (`pytest -m "not slow"` to skip the calibration run).
+
+## Changed 2026-12-29: eccbias' band is symmetric, and deliberately unlike badkeys'
+
+The `badkeys' band` column above is badkeys' own rule, reproduced exactly: the
+percentage divides by the **value's** bit length, the threshold comes from that
+bit length (17 at or below 1000 bits, 12 above, 10 above 2000), and the band is
+**asymmetric** -- `50 - t < pct <= 50 + t` passes, so a value at exactly `50 - t`
+fires while one at `50 + t` does not.
+
+`eccbias` originally copied that predicate. It is now symmetric,
+`abs(pct - 50) > t`, which is what a two-sided threshold ought to mean, and the
+`t for ...` columns were regenerated as the smallest threshold meeting each
+target under the symmetric rule: the 1e-9 column is 22/20/19/16/14, where the
+asymmetric rule needed 23/21/20/17/15 for the same guarantee. The asymmetry is
+worth about one threshold step, 10.9x the false-positive rate on P-256 and 15.9x
+on P-384 at a fixed `t`.
+
+**This is an intentional divergence from badkeys, not a bug fix of it.** Ported
+faithfully, badkeys' rule is still the thing the table measures, and it is still
+9 orders of magnitude looser on a P-256 coordinate (1.68e-07) than on the
+RSA-2048 modulus it was written for (1.47e-16).
+
+Two tests pin the new behaviour: the table must hold the smallest threshold
+meeting its stated FPR under the predicate actually applied, and firing must
+depend only on `|pct - 50|`. The cross-check that prompted this is an
+independent Rust implementation,
+`workspace:docs/notes/eccbias-20261228/tools/eccbias-agg`, which reproduces
+badkeys' exact rule and agrees with this table on all six curves.

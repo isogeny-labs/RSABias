@@ -31,12 +31,12 @@ from .ecfeatures import extract
 #: threshold on |percentage of set bits - 50| per curve, by target FPR.
 #: Computed exactly, not fitted; see the module docstring.
 HAMMING_THRESHOLD = {
-    "p192": {1e-6: 19, 1e-9: 23},
-    "p224": {1e-6: 17, 1e-9: 21},
-    "p256": {1e-6: 16, 1e-9: 20},
-    "p384": {1e-6: 13, 1e-9: 17},
-    "p521": {1e-6: 12, 1e-9: 15},
-    "secp256k1": {1e-6: 16, 1e-9: 20},
+    "p192": {1e-6: 18, 1e-9: 22},
+    "p224": {1e-6: 16, 1e-9: 20},
+    "p256": {1e-6: 15, 1e-9: 19},
+    "p384": {1e-6: 13, 1e-9: 16},
+    "p521": {1e-6: 11, 1e-9: 14},
+    "secp256k1": {1e-6: 15, 1e-9: 19},
 }
 DEFAULT_FPR = 1e-9
 
@@ -59,7 +59,14 @@ def hamming_bias(key, fpr=DEFAULT_FPR):
         if value is None:
             continue
         pct = _pct(value, width)
-        if not (50 - t < pct <= 50 + t):
+        # Symmetric in both tails. This was once written as
+        #   not (50 - t < pct <= 50 + t)
+        # which fires at pct == 50 - t but not at pct == 50 + t; with the
+        # integer percentage that one-step asymmetry raised the real
+        # false-positive rate by 10.9x on P-256 and 15.9x on P-384 at the same
+        # threshold, so the table no longer meant what it said. Found by
+        # cross-checking against an independent Rust implementation.
+        if abs(pct - 50) > t:
             findings.append({"part": part, "biaspct": pct})
     if not findings:
         return False

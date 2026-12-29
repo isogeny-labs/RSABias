@@ -264,6 +264,49 @@ def test_random_scalar_is_not_recovered():
     assert ecsmalld.search_small_scalar(pub, bits=22) is None
 
 
+def test_hamming_threshold_table_matches_its_stated_fpr():
+    """Each table entry must be the smallest threshold meeting its target FPR
+    under the predicate the code actually applies -- symmetric, on the integer
+    percentage. The table and the predicate drifted apart once already."""
+    from math import comb
+
+    def fpr(bits, t):
+        return sum(comb(bits, pc) for pc in range(bits + 1)
+                   if abs(pc * 100 // bits - 50) > t) / 2 ** bits
+
+    for curve, row in eccheck.HAMMING_THRESHOLD.items():
+        bits = ECKey(curve, 1, 1, None).field_bits
+        for target, t in row.items():
+            assert fpr(bits, t) <= target, (curve, target, t, fpr(bits, t))
+            assert fpr(bits, t - 1) > target, (
+                curve, target, t, "not the smallest threshold meeting the target")
+
+
+def test_hamming_predicate_is_symmetric():
+    """Firing must depend only on |percentage - 50|, never on which tail.
+
+    The predicate was once ``not (50 - t < pct <= 50 + t)``, which fired at
+    exactly ``50 - t`` but not at ``50 + t``. Sweeping popcounts across both
+    tails and demanding agreement with ``abs(pct - 50) > t`` pins that shut.
+    """
+    for curve in ("p256", "p384"):
+        t = eccheck.HAMMING_THRESHOLD[curve][1e-9]
+        bits = ECKey(curve, 1, 1, None).field_bits
+        checked_low = checked_high = 0
+        for pc in range(0, bits + 1):
+            pct = eccheck._pct((1 << pc) - 1, bits)
+            if not (t - 2 <= abs(pct - 50) <= t + 2):
+                continue
+            x = (1 << pc) - 1                      # exactly pc set bits
+            fired = bool(eccheck.hamming_bias(ECKey(curve, x, x, None), fpr=1e-9))
+            assert fired == (abs(pct - 50) > t), (curve, pc, pct, t, fired)
+            if pct < 50:
+                checked_low += 1
+            elif pct > 50:
+                checked_high += 1
+        assert checked_low and checked_high, (curve, checked_low, checked_high)
+
+
 def test_baby_table_covers_exactly_its_bound():
     """The amortised scanner must find everything below m*giant_steps and
     nothing above it -- an over-claimed bound would turn a miss into a false
@@ -317,7 +360,7 @@ def test_group_law_agrees_with_the_library():
 def test_cli_thresholds_and_check(tmp_path, capsys):
     assert cli_main(["-a", "thresholds", "-o", str(tmp_path)]) == 0
     data = json.loads((tmp_path / "eccbias_thresholds.json").read_text())
-    assert data["hamming_threshold_by_curve"]["p256"]["1e-09"] == 20
+    assert data["hamming_threshold_by_curve"]["p256"]["1e-09"] == 19
 
     kd = tmp_path / "keys"
     kd.mkdir()
