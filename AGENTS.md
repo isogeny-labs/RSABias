@@ -14,26 +14,9 @@ Instructions for coding agents working in this repository. Humans should start w
 | Get keys into the format the tool accepts | [.claude/skills/prepare-rsa-keys/SKILL.md](.claude/skills/prepare-rsa-keys/SKILL.md) and its `scripts/normalize_keys.py` |
 | CLI tasks and parameters, supported key formats | [README.md](README.md) |
 | Model, groups, features, distributions | [rsabias/model/readme.md](rsabias/model/readme.md) |
-| Bias analysis of **EC** keys, and what does not carry over from RSA | [eccbias/readme.md](eccbias/readme.md) |
 | Report table generation | [rsabias/classification_table_template/](rsabias/classification_table_template) |
 
 In Claude Code, `rsa-key-analyst` is a subagent that has the `prepare-rsa-keys` skill preloaded. Other agents can read both files as plain instructions. The script only needs Python 3.7+ and pycryptodome.
-
-## eccbias: the EC sibling
-
-`eccbias` answers "does this carry over to ECC keys?" with measurements rather
-than analogy, and ships only what survived them. Short version: **origin
-attribution does not carry over** -- an EC private key is one uniform draw, so
-it carries no source information, and five independent implementations were
-indistinguishable over 50 000 P-256 keys each (0 of 78 tests significant; a
-marginal classifier excess did not reproduce out of sample). What does carry
-over is corpus-level testing against an exact null, and recovering a small
-scalar from a public key. badkeys' Hamming-weight band must be recalibrated per
-curve before it is used on EC keys at all. Evidence:
-[`workspace:docs/notes/eccbias-20261228`](https://github.com/isogeny-labs/workspace/tree/main/docs/notes/eccbias-20261228).
-
-Do not add an EC check that claims to attribute a key to a library without new
-evidence that overturns that study; `eccbias/readme.md` records what was tested.
 
 ## Rules for any work involving keys
 

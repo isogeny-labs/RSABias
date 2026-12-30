@@ -30,13 +30,12 @@ Paper = "https://arxiv.org/abs/2009.06700"
 
 [project.scripts]
 rsabias = "rsabias.cli:main"
-eccbias = "eccbias.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
-include = ["rsabias*", "eccbias*"]
+include = ["rsabias*"]
 # model/ subfolders are data, not namespace packages
 namespaces = false
 
